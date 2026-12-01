@@ -1,0 +1,627 @@
+{
+  "id": "how-claude-code-team-does-code-review",
+  "slug": "how-claude-code-team-does-code-review",
+  "title": "How the Claude Code team does code review",
+  "titleZh": "Claude Code 团队如何进行代码审查",
+  "subtitle": "How to Scale Code Review with AI While Preserving Human Judgment",
+  "subtitleZh": "如何借助 AI 扩展代码审查，同时保留人类判断",
+  "author": "Addy Osmani, Morgan Westlee Lunt, Qing Wang",
+  "year": 2026,
+  "language": "English",
+  "category": "AI & Software Engineering",
+  "categoryZh": "人工智能与软件工程",
+  "readingTime": 14,
+  "level": "Intermediate",
+  "status": "published",
+  "description": "The Claude Code team explains how it reviews code when Claude writes approximately 90 percent of the product's code. The article describes a layered review system combining pre-PR verification, AI code review, security checks, CI, risk-based human approval, staged rollouts, and rapid rollback. It also explores how to improve AI reviewers, prevent endless review cycles, preserve team understanding, and reduce human effort without increasing incidents or reverts.",
+  "descriptionZh": "Claude Code 团队分享了在 Claude 编写约 90% 产品代码的情况下，如何开展代码审查。文章介绍了一套分层审查体系，将 PR 提交前验证、AI 代码审查、安全检查、持续集成、基于风险的人工批准、分阶段发布和快速回滚结合起来。同时，文章还探讨了如何改进 AI 审阅者、避免无休止的审查循环、维持团队对代码库的理解，以及在不增加故障和回滚率的前提下降低人工投入。",
+  "cover": "",
+  "chapters": [
+    {
+      "number": "001",
+      "title": "Rethinking the Goal of Code Review",
+      "titleZh": "重新思考代码审查的目标",
+      "paragraphs": [
+        {
+          "en": "We previously mentioned that Claude writes about 90 percent of the code for Claude Code. So how do we do code review at this scale? Who reads code anyway? What happens if code goes wrong?",
+          "zh": "我们之前提到过，Claude 编写了 Claude Code 大约 90% 的代码。那么，面对如此庞大的代码产出规模，我们该如何进行代码审查？究竟还有谁在阅读代码？如果代码出了问题，又会发生什么？"
+        },
+        {
+          "en": "This post describes our team's code review process at Claude Code and how we have improved it. Between June and September, we saw more than double the number of pull requests that were merged to the codebase for Claude Code, while the share of pull requests that had to be reverted fell by more than 40 percent.",
+          "zh": "这篇文章介绍了 Claude Code 团队的代码审查流程，以及我们如何持续改进这一流程。从 6 月到 9 月，合并进入 Claude Code 代码库的拉取请求数量增加了一倍以上，而需要回滚的拉取请求占比则下降了 40% 以上。"
+        },
+        {
+          "en": "We didn't stop doing code review. Instead, we've automated the majority of reading and tuned it to optimize for human time and effort. We've also made significant investments into improving the speed and ease of reverting mistakes.",
+          "zh": "我们并没有停止代码审查，而是将大部分代码阅读工作自动化，并持续调整流程，以优化人类投入的时间和精力。与此同时，我们还投入了大量工作，让错误回滚变得更快速、更容易。"
+        },
+        {
+          "en": "Rethinking the goal of code review",
+          "zh": "重新思考代码审查的目标"
+        },
+        {
+          "en": "With agents writing code, the volume of changes increases rapidly. In our monorepo, we went from approximately 2,500 changes merging each day in May to over 30,000 in September of this year.",
+          "zh": "随着 AI 代理开始编写代码，代码变更的数量迅速增长。在我们的单体代码仓库（monorepo）中，每天合并的变更数量从 5 月份的大约 2,500 个，增长到当年 9 月份的 30,000 多个。"
+        },
+        {
+          "en": "While Claude Code is not in our monorepo, it has a lot of pressure on it as well. When you're moving fast like that, it becomes increasingly hard, if not impossible, to do code review manually, line by line.",
+          "zh": "虽然 Claude Code 并不在我们的单体代码仓库中，但它同样面临着巨大的压力。当开发节奏如此之快时，逐行手动审查代码会变得越来越困难，甚至几乎不可能。"
+        },
+        {
+          "en": "Code review serves two purposes:",
+          "zh": "代码审查有两个目的："
+        },
+        {
+          "en": "Detect and correct bugs before they ship",
+          "zh": "在代码发布之前发现并修复错误。"
+        },
+        {
+          "en": "Develop a shared understanding of the codebase",
+          "zh": "帮助团队建立对代码库的共同理解。"
+        },
+        {
+          "en": "While this article focuses primarily on the first goal, we'll discuss the second goal toward the end of the post.",
+          "zh": "本文主要关注第一个目标，但我们会在文章接近结尾时讨论第二个目标。"
+        },
+        {
+          "en": "We view \"did someone read the code?\" as an imprecise measure of \"what could go wrong with this change, and what check - automated or human - is the right one to catch it?\"",
+          "zh": "我们认为，“有没有人读过这段代码？”并不是一个准确的衡量标准。真正应该问的是：“这次变更可能会出现什么问题？应该由哪种检查方式——自动化检查还是人工检查——来发现它？”"
+        },
+        {
+          "en": "This question also changed the timing of code review. Traditionally, code review was a check performed after the fact, when the code was written, the PR was filed, and someone waited for someone else to take a look. Instead, we've integrated code review into the workflow. It's more like a spellcheck that you continuously do while writing.",
+          "zh": "这个问题也改变了代码审查发生的时机。传统上，代码审查是在事后进行的：代码写完、提交 PR，然后等待其他人查看。现在，我们将代码审查融入整个工作流程。它更像是写作时持续进行的拼写检查，而不是写完之后才进行的一次性检查。"
+        },
+        {
+          "en": "The majority of changes have already been reviewed and corrected by Claude, at least once, before a human is asked to take a look. In this way, we catch most of the routine bugs and reserve human attention for more high-level considerations.",
+          "zh": "在要求人类查看之前，大多数代码变更都已经至少经过 Claude 一轮审查和修正。通过这种方式，我们可以捕获大部分常见错误，并将人类的注意力留给更高层次的问题和判断。"
+        },
+        {
+          "en": "Human time and attention",
+          "zh": "人类的时间与注意力"
+        },
+        {
+          "en": "We want to reserve human time and attention for things only humans can handle, while making sure we have enough automation to cover the rest. Even at our current pace, there is still an incredible amount of work for humans to do, and our team is encountering new and novel challenges almost every day.",
+          "zh": "我们希望把人类的时间和注意力留给只有人类才能处理的事情，同时确保自动化系统能够承担其余工作。即使按照目前的开发速度，人类仍然有大量工作需要完成，而且我们的团队几乎每天都会遇到新的挑战。"
+        },
+        {
+          "en": "For this reason, human time is a dual-sided cost. Not only do we count the time people spend doing code review, but also the time that they spend fixing bugs that are introduced by bad code. If we reduce the first without reducing the second, we're not really saving human time.",
+          "zh": "因此，人工时间具有双重成本。我们不仅要计算人们花在代码审查上的时间，还要计算他们修复劣质代码所引入错误的时间。如果我们只减少前者，却没有减少后者，就不能算是真正节省了人力时间。"
+        },
+        {
+          "en": "So, our goal is that the majority of pull requests in our Claude Code repos (the CLI, the desktop and web apps, and the mobile apps) should merge with a maximum of one person in the loop (who could be the author) without an increase in reverts or incidents.",
+          "zh": "因此，我们的目标是：Claude Code 各个代码仓库中的大多数拉取请求——包括 CLI、桌面应用、Web 应用和移动应用——在合并时，参与其中的人最多不超过一位（这位参与者也可以就是代码作者），同时不能导致回滚或故障事件增加。"
+        },
+        {
+          "en": "We track our human time in terms of median human approvals per PR (along with the 95th percentile), the number of human comments, and how long a PR waits on a person. We use the revert and incident rates as a guardrail: if these metrics increase, we haven't reduced human time, just relocated it.",
+          "zh": "我们通过以下指标追踪人工投入：每个 PR 所需人工批准次数的中位数及第 95 百分位数、人工评论数量，以及 PR 等待人工处理的时间。我们将回滚率和故障事件率作为护栏指标。如果这些指标上升，就说明我们并没有真正减少人工投入，只是把工作转移到了其他环节。"
+        }
+      ]
+    },
+    {
+      "number": "002",
+      "title": "The Seven Layers of Code Review",
+      "titleZh": "代码审查的七个层次",
+      "paragraphs": [
+        {
+          "en": "What's the journey of a change?",
+          "zh": "一次代码变更会经历怎样的流程？"
+        },
+        {
+          "en": "A typical change, whether it's from an engineer's laptop or a Claude session in Slack, goes through multiple layers of review.",
+          "zh": "一次典型的代码变更，无论来自工程师的笔记本电脑，还是来自 Slack 中的 Claude 会话，都会经过多个层次的审查。"
+        },
+        {
+          "en": "FIG A: The life of a change",
+          "zh": "图 A：一次代码变更的完整生命周期"
+        },
+        {
+          "en": "Above is the typical Claude Code change, from the author's environment to production. Most of this process is automated, with human attention focused on the risky part.",
+          "zh": "上图展示了一次典型的 Claude Code 变更如何从作者的开发环境进入生产环境。整个流程的大部分环节都是自动化的，人类的注意力则集中在风险较高的部分。"
+        },
+        {
+          "en": "We have six layers of checks with a rollback mechanism to handle any issues that get through.",
+          "zh": "我们设置了六层检查机制，并配备回滚机制，用来处理那些侥幸通过所有检查的问题。"
+        },
+        {
+          "en": "FIG B: Layers, not one gate",
+          "zh": "图 B：多层防护，而不是单一关卡"
+        },
+        {
+          "en": "Each layer catches some bugs while missing others. Few bugs get through all of the layers, and if some do, we have a rollback mechanism in place.",
+          "zh": "每一层都能捕获一部分错误，同时也可能遗漏另一些错误。只有极少数错误能够穿过所有层次；即使真的发生这种情况，我们也有回滚机制作为保障。"
+        },
+        {
+          "en": "1.Pre-PR verification:",
+          "zh": "1. PR 提交前验证"
+        },
+        {
+          "en": "Most of our review is done before we create a PR. We ask Claude to do something runnable, such as running tests, the build, or comparing a screenshot to the design. Instead of saying the task is done, we ask it to show us the result. Then, a subagent reviews the diff with fresh context. Both these strategies are part of our guide to best practices.",
+          "zh": "我们的大部分审查工作都在创建 PR 之前完成。我们会要求 Claude 执行一些可以实际运行和验证的任务，例如运行测试、执行构建，或者将屏幕截图与设计稿进行比较。我们不会只让它告诉我们任务已经完成，而是要求它展示实际结果。随后，再由一个拥有全新上下文的子代理审查代码差异（diff）。这两种策略都被纳入了我们的最佳实践指南。"
+        },
+        {
+          "en": "Before opening a PR, many of us also run a handful of internal skills -- bug hunting, diff reduction, end-to-end validation, and checking our UI changes against our design guidelines.",
+          "zh": "在创建 PR 之前，我们中的许多人还会运行一些内部技能，包括漏洞排查、缩减代码差异、端到端验证，以及依据设计规范检查 UI 变更。"
+        },
+        {
+          "en": "According to Boris Cherny, who created Claude Code, equipping Claude with a verification process is probably the biggest key to higher quality outcomes.",
+          "zh": "Claude Code 的创建者 Boris Cherny 认为，为 Claude 配备验证流程，可能是提升输出质量最重要的因素。"
+        },
+        {
+          "en": "He estimates that a verification process improves the quality of Claude's output by a factor of two to three.",
+          "zh": "他估计，验证流程能够将 Claude 的输出质量提升到原来的两到三倍。"
+        },
+        {
+          "en": "The verification process for any given domain can be very different:",
+          "zh": "针对不同领域，验证流程可能存在很大差异："
+        },
+        {
+          "en": "Sometimes it's as simple as running a bash command. Sometimes it's running a test suite. Sometimes it's testing the app in a browser or phone simulator.",
+          "zh": "有时，验证只需要运行一条 Bash 命令；有时，需要运行完整的测试套件；还有时，则需要在浏览器或手机模拟器中实际测试应用。"
+        },
+        {
+          "en": "If the automated reviewer is consistently flagging the same issue, we fix it at the source -- via the skill itself, a lint rule, or updating documentation files like:",
+          "zh": "如果自动审阅者反复指出同一个问题，我们就会从源头解决它，例如修改技能本身、添加 lint 规则，或者更新以下文档文件："
+        },
+        {
+          "en": "CLAUDE.md -- The project description file that you can use to give Claude context about the project (technology stack, conventions, goals, non-goals). Claude Code pulls this file in for every single review, so we keep it brief for large codebases and reference the rest of the documentation here. When code breaks a convention in this file, or an update makes something in it out of date, the reviewer flags it.",
+          "zh": "CLAUDE.md——项目描述文件，可以用来向 Claude 提供项目背景信息，例如技术栈、约定、目标和非目标。Claude Code 在每一次审查时都会读取这个文件。因此，对于大型代码库，我们会尽量保持文件简洁，并在其中引用其他文档。当代码违反文件中规定的约定，或者某次更新导致文件内容过时时，审阅者就会将其标记出来。"
+        },
+        {
+          "en": "REVIEW.md -- The file where code owners tell the reviewer what matters in their part of the code. We separately verify whether the reviewer is actually following these guidelines. Good ones are brief and focus on:",
+          "zh": "REVIEW.md——代码所有者通过这个文件告诉审阅者，自己负责的代码部分有哪些关键事项。我们还会单独验证审阅者是否真正遵循这些指南。优秀的 REVIEW.md 文件应该简洁，并重点说明："
+        },
+        {
+          "en": "Defining project failure (the docs should not lie; the config should not misroute) Limiting nitpicking Defining ignored paths Requiring file + line reference, not guessing filenames Requiring top-level summary including count and clear statement of \"no issues\"",
+          "zh": "明确项目失败的定义（文档不能提供错误信息；配置不能将请求路由到错误位置）；限制无关紧要的吹毛求疵；明确哪些路径应被忽略；要求指出具体文件和代码行，而不是猜测文件名；要求提供顶层摘要，其中包括问题数量，并明确说明是否存在问题。"
+        },
+        {
+          "en": "2. AI review on every pull request",
+          "zh": "2. 对每一个拉取请求进行 AI 审查"
+        },
+        {
+          "en": "Every PR receives a Claude review before a human review.",
+          "zh": "每一个 PR 在进入人工审查之前，都会先接受 Claude 的审查。"
+        },
+        {
+          "en": "The diff is analyzed against the entire codebase and the intent of the PR as stated by the PR author. It checks that: the change actually addresses the issue the change fits into the larger system the change does not break other parts of the codebase",
+          "zh": "系统会结合整个代码库，以及 PR 作者描述的变更意图，对代码差异进行分析。它会检查：这次变更是否真正解决了目标问题；变更是否符合整个系统的设计；变更是否会破坏代码库中的其他部分。"
+        },
+        {
+          "en": "When reviewing a bug fix, the bot tries to find the root cause.",
+          "zh": "在审查错误修复时，机器人会尝试找出问题的根本原因。"
+        },
+        {
+          "en": "Our public product, Code Review for Claude Code, is now available to all Team and Enterprise customers. There is a lighter version for local use as well -- /code-review.",
+          "zh": "我们的公开产品 Claude Code Code Review 现已向所有 Team 和 Enterprise 客户开放。此外，还有一个更轻量的本地使用版本：/code-review。"
+        },
+        {
+          "en": "Since we released the research preview, the share of our internal PRs getting substantive review comments has gone from 16% to 54%. Code Review detects issues on the majority of PRs with more than 1,000 lines and returns clean results on most smaller PRs. Repos can be configured by admins to use Quick, Standard, or Deep modes. Deep is useful in cases where the cost of missing a single bug is higher than the time spent reviewing code.",
+          "zh": "自研究预览版发布以来，我们内部 PR 获得实质性审查意见的比例，已经从 16% 上升到 54%。对于大多数超过 1,000 行的 PR，Code Review 都能够检测出问题；而对于大多数规模较小的 PR，它则会给出没有发现问题的结果。管理员可以为代码仓库配置 Quick、Standard 或 Deep 模式。当漏掉一个错误所造成的代价，高于代码审查所花费的时间时，Deep 模式就特别有用。"
+        },
+        {
+          "en": "Findings are vetted by multiple other agents before human review:",
+          "zh": "在提交给人工审查之前，审查结果还会经过多个其他代理的验证："
+        },
+        {
+          "en": "Multiple agents run in parallel to hunt for bugs",
+          "zh": "多个代理并行运行，共同寻找代码中的错误。"
+        },
+        {
+          "en": "A separate vote decides if a finding is valid or a false positive, only confirming the findings that have enough votes",
+          "zh": "另一个独立的投票环节负责判断发现的问题究竟是真实问题还是误报。只有获得足够票数的问题才会被确认。"
+        },
+        {
+          "en": "Findings that are only style/diagnostics/cleanup related are filtered out (we A/B tested these filters on our own PRs before rolling them out)",
+          "zh": "仅涉及代码风格、诊断信息或清理工作的发现会被过滤掉。在正式推出这些过滤规则之前，我们已经在自己的 PR 上进行了 A/B 测试。"
+        },
+        {
+          "en": "The remaining findings are presented as inline comments, ordered by severity level and marked as:",
+          "zh": "剩余的问题会以代码内嵌评论的形式呈现，按照严重程度排序，并标记为以下类别："
+        },
+        {
+          "en": "Important Nit Pre-existing (so we don't unfairly penalize the author for bugs that were not introduced by the PR)",
+          "zh": "Important（重要问题）、Nit（细枝末节的问题）、Pre-existing（原本就存在的问题）。这样可以避免因为 PR 本身没有引入的错误而不公平地追究作者责任。"
+        },
+        {
+          "en": "All findings must be addressed -- fixed or the thread is resolved with a reason. In many cases, an agent will fix the problem overnight so the author returns to a PR that's already been through another review pass.",
+          "zh": "所有发现的问题都必须得到处理：要么修复，要么在线程中说明理由后将其标记为已解决。在许多情况下，代理会在夜间自动修复问题，因此作者第二天回来时，PR 已经完成了新一轮审查。"
+        },
+        {
+          "en": "3. Security review that can block",
+          "zh": "3. 具有阻断能力的安全审查"
+        },
+        {
+          "en": "We also run an automated security review. No PR can be merged while there is still an open finding (either from the code review or the security review). The author can either fix the issue or close the thread with a short reason (how we deal with a false positive).",
+          "zh": "我们还会执行自动化安全审查。只要代码审查或安全审查中仍有尚未解决的问题，PR 就不能合并。作者可以修复问题，也可以给出简短理由后关闭讨论线程，以此处理误报。"
+        },
+        {
+          "en": "A finding will be auto-closed if a subsequent commit addresses the problem. You can set up the same thing with the open-source security review GitHub Action, or the /security-review command. See automated security reviews in Claude Code for a guide on how to set this up.",
+          "zh": "如果后续提交已经解决了某个问题，对应的审查发现就会自动关闭。你也可以使用开源的 Security Review GitHub Action，或者运行 /security-review 命令来设置相同机制。有关配置方法，可以参考 Claude Code 中的自动化安全审查指南。"
+        },
+        {
+          "en": "4. Automated checks that block",
+          "zh": "4. 具有阻断能力的自动化检查"
+        },
+        {
+          "en": "Standard checks: lint, type checks, tests on all platforms, build. (We wrote about how we scaled CI here.) A typical CLI PR can have dozens of checks run before anyone looks at it. The PR template has questions about how the change was tested and how to revert it. Claude can answer those for you, but the author is responsible for reviewing them.",
+          "zh": "标准检查包括 lint、类型检查、所有平台上的测试，以及构建。（我们曾在另一篇文章中介绍如何扩展 CI。）一个典型的 CLI PR，可能在任何人查看之前就已经运行了数十项检查。PR 模板还会询问这次变更如何经过测试，以及出现问题时如何回滚。Claude 可以帮助回答这些问题，但作者仍然有责任检查答案是否正确。"
+        },
+        {
+          "en": "5. Human approval, scaled by risk",
+          "zh": "5. 根据风险等级调整人工批准要求"
+        },
+        {
+          "en": "Some changes are more risky than others (e.g. a docs fix vs. an auto-updater change), so they require different levels of review.",
+          "zh": "不同变更的风险并不相同。例如，修正文档与修改自动更新程序所带来的风险就有很大差异，因此它们需要不同程度的审查。"
+        },
+        {
+          "en": "FIG C",
+          "zh": "图 C"
+        },
+        {
+          "en": "The tier is determined by the change, not the author. A classifier determines the risk level based on the change. Another classifier determines if a particular change actually requires another approval, even if the tier does not say it does. Some paths always require another approval -- anything marked as sensitive by owners, and any CI workflow file.",
+          "zh": "风险等级由变更本身决定，而不是由作者身份决定。一个分类器会根据变更内容确定风险级别。另一个分类器则会判断某项具体变更是否实际上需要额外批准，即使其所属等级没有明确要求。有些路径始终需要额外批准，包括所有者标记为敏感的内容，以及任何 CI 工作流文件。"
+        },
+        {
+          "en": "Only authors on the repo's trusted list receive relaxed review requirements, and that's generally the team that owns the repo. All others require a second person to approve. Agent approvals don't count as human approvals. Automated review can clear a low-risk change, but it can't stand in for a human when one is required.",
+          "zh": "只有位于代码仓库可信作者名单中的作者，才能享受较宽松的审查要求，而这些作者通常就是负责该仓库的团队成员。其他所有人提交的变更，都需要第二个人批准。代理的批准不能算作人工批准。自动化审查可以放行低风险变更，但当流程要求人工批准时，它不能代替人类。"
+        },
+        {
+          "en": "The author of the change is responsible for it, so if an agent authors a PR the operator of the agent is always counted as one of the required reviewers. A PR approval is only good for one commit. If a new commit lands that can't be trusted (e.g. an agent pushed something, or someone resolved a merge by hand), the PR must be reapproved.",
+          "zh": "变更作者必须对变更负责。因此，如果 PR 是由代理编写的，那么操作该代理的人始终会被视为所需审阅者之一。一次 PR 批准只对一个提交有效。如果出现了新的、不可信的提交（例如代理推送了新内容，或者有人手动解决了合并冲突），该 PR 就必须重新获得批准。"
+        },
+        {
+          "en": "6. Merge queue, feature flags and staged rollouts",
+          "zh": "6. 合并队列、功能标志与分阶段发布"
+        },
+        {
+          "en": "The merge queue ensures that all the checks run on main with the change applied. This prevents merging two successful PRs into a broken main. Typically, new features are rolled out behind a feature flag, with Anthropic employees getting access first. Because we use the product extensively, we often notice regressions before our users do.",
+          "zh": "合并队列会确保在变更应用到 main 分支之后，所有检查都能再次运行。这样可以避免两个单独检查均已通过的 PR 合并后，反而导致 main 分支损坏。通常，新功能会通过功能标志控制发布，并首先向 Anthropic 员工开放。由于我们大量使用自己的产品，因此经常能比用户更早发现功能回归问题。"
+        },
+        {
+          "en": "When we roll out publicly, changes go to the latest channel first, and the stable channel trails behind.",
+          "zh": "当我们向公众发布时，变更会首先进入 latest 通道，随后才会进入更新较慢的 stable 通道。"
+        },
+        {
+          "en": "7. Fast feedback and rollback",
+          "zh": "7. 快速反馈与回滚"
+        },
+        {
+          "en": "Some bad merges will inevitably make it through. This is our last line of defense, focused on identifying these as quickly as possible. Changes behind feature flags can be disabled without deploying.",
+          "zh": "一些有问题的合并不可避免地会通过前面的检查。这是我们的最后一道防线，重点在于尽可能快速地发现这些问题。对于由功能标志控制的变更，我们甚至不需要重新部署，就可以直接将其禁用。"
+        },
+        {
+          "en": "Claude Code runs a weekly on-call rotation and any incident reviews involve looking back to see what layer should have caught the problem. It's still up to the author and on-call to notice bad merges, in addition to monitoring the revert and incident dashboards. We don't yet have circuit breaker mechanisms that adjust approval requirements based on these, but it's something we're looking into as we're making progress toward less human intervention in merging.",
+          "zh": "Claude Code 实行每周轮值值班制度。发生故障后，团队会在复盘中回顾：究竟应该由哪一层检查发现这个问题？除了监控回滚和故障事件仪表板之外，发现错误合并仍然是作者和值班人员的责任。我们目前还没有根据这些指标自动调整批准要求的断路器机制，但随着我们不断减少合并流程中的人工干预，这也是正在研究的方向。"
+        },
+        {
+          "en": "One team member noted that slowing down and reducing output can actually improve accuracy, but that's mostly because the amount of work being done decreases overall. Our priority is really on improving our ability to identify and correct issues quickly.",
+          "zh": "一位团队成员指出，放慢速度、减少产出确实可能提高准确性，但这主要是因为整体完成的工作量减少了。我们的真正优先事项，是提升快速发现和修复问题的能力。"
+        }
+      ]
+    },
+    {
+      "number": "003",
+      "title": "Improving the Reviewer and Making the Process Converge",
+      "titleZh": "改进审阅者，并让审查流程逐步收敛",
+      "paragraphs": [
+        {
+          "en": "How we make the reviewer better",
+          "zh": "我们如何让审阅者变得更好"
+        },
+        {
+          "en": "Our code review process is an ongoing cycle of improvement:",
+          "zh": "我们的代码审查流程是一个持续改进的循环："
+        },
+        {
+          "en": "We use incidents as an evaluation metric. The team collected incident-causing PRs, their fix-forwards and reverts, and had the engineers who understand the codebase verify the location and correctness of each bug. The review system is evaluated daily against this collection.",
+          "zh": "我们使用故障事件作为评估指标。团队收集了导致故障的 PR，以及针对这些 PR 的后续修复提交和回滚记录，并请熟悉代码库的工程师核实每个错误的位置及其判断是否正确。审查系统每天都会使用这批案例进行评估。"
+        },
+        {
+          "en": "FIG D: Our incidents are the eval",
+          "zh": "图 D：我们将真实故障事件作为评估集"
+        },
+        {
+          "en": "Every incident adds to the collection and every change to the review system is evaluated against the entire collection.",
+          "zh": "每发生一次故障，相关案例都会被加入评估集；而审查系统的每一次变更，也都会根据整个案例集合进行评估。"
+        },
+        {
+          "en": "To measure noise, we observe how humans react to the review comments. It's easy to improve our bug-finding rate if we're okay with reporting lots of non-bugs, so this needs to be regulated. We categorize each review comment into how the person on the PR handled it: fixed the issue, rejected it, clarified it as intentional, or decided it didn't matter. Additionally, we run the review system on PRs we know to be clean and observe how often the system reports something that would have resulted in a harmful change.",
+          "zh": "为了衡量审查噪声，我们会观察人类如何回应审查评论。如果允许系统报告大量实际上并非错误的问题，那么提高错误发现率就很容易，因此我们必须对这类情况加以控制。我们会根据 PR 参与者的处理方式，对每条审查评论进行分类：修复问题、驳回问题、说明相关行为是有意设计的，或者认为问题无关紧要。此外，我们还会在已知没有问题的 PR 上运行审查系统，观察它有多频繁地报告那些可能导致有害代码变更的问题。"
+        },
+        {
+          "en": "Our stated priorities are first, detecting real bugs, and second, reducing the number of review cycles.",
+          "zh": "我们明确设定了两个优先目标：第一，发现真正的错误；第二，减少审查循环的次数。"
+        },
+        {
+          "en": "It's more costly for an author to have to deal with a review comment when they're an agent. It only takes a second for a human to dismiss a nit, but when an agent has to address it, this results in another commit, and another cycle of review.",
+          "zh": "当代码作者是一个代理时，处理审查评论的成本会更高。人类只需要一秒钟就能忽略一个无关紧要的小问题，但如果要求代理处理它，就可能产生一次新的提交，以及新一轮审查。"
+        },
+        {
+          "en": "The review process must converge. It's possible for an agent author and an agent reviewer to cycle forever. We observed one PR in our CLI project cycle more than fifty times overnight, due to the back-and-forth between the agent author and the agent reviewer. This cycle was stopped manually, but it could have gone on indefinitely.",
+          "zh": "审查流程必须能够收敛。代理作者和代理审阅者之间可能形成无休止的循环。我们曾观察到 CLI 项目中的一个 PR，因为代理作者和代理审阅者来回修改与审查，在一夜之间循环了 50 多次。最终，这个循环被人工停止，否则它可能会无限期地持续下去。"
+        },
+        {
+          "en": "When we ran git blame on what the review system kept flagging, ~59% of it was code that had been there since its first pass. Essentially, the review system was rarely finding new bugs, but finding a few more old ones on each cycle.",
+          "zh": "当我们对审查系统反复标记的代码运行 git blame 时，发现其中约 59% 的代码从第一轮审查时就已经存在。换句话说，审查系统很少发现新的错误，而是在每一轮循环中继续发现一些早已存在的问题。"
+        },
+        {
+          "en": "We made this worse because we had gotten into the habit of running several review cycles by default, because each cycle can find a different bug. While it can be useful to iterate through several review cycles for a high-risk change, it's not needed for every PR. Our team started tracking the number of cycles-to-pass in addition to recall, and updated re-review to:",
+          "zh": "我们的做法还让情况变得更糟，因为我们逐渐养成了默认运行多轮审查的习惯，理由是每一轮都可能发现不同的错误。对于高风险变更，进行多轮审查可能确实有用，但并不是每个 PR 都需要这样做。除了召回率之外，团队开始追踪一个 PR 通过审查所需的循环次数，并据此调整重新审查机制："
+        },
+        {
+          "en": "Limit the number of cycles. The review system asks the author to re-evaluate the approach after three cycles. Limit re-review to just diff after the initial cycles. Specify the class of bugs, so the author can correct all of them, not just one line. Avoid re-reporting issues already observed. The review agents are also run on the current codebase overnight, helping us identify historical bugs before they propagate.",
+          "zh": "限制审查循环的次数。经过三轮之后，审查系统会要求作者重新评估当前方案。最初几轮之后，后续审查只针对新增的代码差异进行。明确指出错误所属的类别，让作者能够一次性修复同类问题，而不是只修改某一行代码。避免重复报告已经发现过的问题。此外，审查代理还会在夜间针对当前代码库运行，帮助我们在历史遗留错误进一步扩散之前将其找出来。"
+        },
+        {
+          "en": "FIG E: Review that converges",
+          "zh": "图 E：能够收敛的审查流程"
+        },
+        {
+          "en": "Reduction in the average number of review rounds per internal pull request after Convergence.",
+          "zh": "采用收敛机制之后，内部每个拉取请求的平均审查轮数有所下降。"
+        }
+      ]
+    },
+    {
+      "number": "004",
+      "title": "Humans in the Loop and Team Context",
+      "titleZh": "人类参与其中，以及团队背景知识",
+      "paragraphs": [
+        {
+          "en": "Humans in the loop",
+          "zh": "让人类参与关键环节"
+        },
+        {
+          "en": "Having a senior engineer stop working to review a common error is an expensive process compared to automating that process. Human reviewers are still essential for some tasks:",
+          "zh": "与其让高级工程师停下手头工作，去检查一个常见错误，不如将这个过程自动化，因为前者的成本更高。不过，在某些任务上，人工审查者仍然不可或缺："
+        },
+        {
+          "en": "Should we even build this? Deciding whether or not to build something, setting the vision, taste, and goals for the product.",
+          "zh": "我们究竟应该不应该开发这个功能？决定是否值得构建某项产品或功能，并确定产品的愿景、品味和目标。"
+        },
+        {
+          "en": "One team that claims they have solved the bottleneck of code review still performs human review for changes from outside the team to ensure that it is the right thing to build.",
+          "zh": "有一个声称已经解决代码审查瓶颈的团队，仍然会对团队之外提交的变更进行人工审查，以确保团队正在构建的确实是正确的东西。"
+        },
+        {
+          "en": "Auditing dangerous code (billing, auto-updater, CI workflows).",
+          "zh": "审计高风险代码，例如计费系统、自动更新程序和 CI 工作流。"
+        },
+        {
+          "en": "Architecture review, because those choices set the conventions others follow.",
+          "zh": "进行架构审查，因为架构决策会确立其他人需要遵循的约定。"
+        },
+        {
+          "en": "Verifying proofs (test output, commands run, screenshots, reviewer comments). If you can't describe what the checks would miss, don't ask for a 👍, you need a real review!",
+          "zh": "验证证据，包括测试输出、实际运行过的命令、屏幕截图和审阅者评论。如果你无法说明现有检查可能遗漏什么，就不要只是要求别人点一个 👍，你需要的是一次真正的审查！"
+        },
+        {
+          "en": "Taking responsibility. A person answers for every change that ships, whoever typed it.",
+          "zh": "承担责任。无论最终是谁敲下了代码，都必须有一个人对每一项正式发布的变更负责。"
+        },
+        {
+          "en": "Team context",
+          "zh": "团队背景知识"
+        },
+        {
+          "en": "Code review has always served the dual purpose of communicating codebase changes. Reading the diff of a colleague's change is how people usually understand what has changed, and how the codebase works. If the bulk of the reading is done by machines, what becomes the way to learn the codebase?",
+          "zh": "代码审查一直承担着双重职责，其中之一就是传递代码库发生的变化。阅读同事提交的代码差异，通常是团队成员了解变更内容以及代码库运作方式的途径。如果大部分代码阅读工作都交给机器完成，那么人们又该通过什么方式学习和理解代码库呢？"
+        },
+        {
+          "en": "We don't have any formal mechanism for this. No member of the team has a full mental model of Claude Code in their head, nor do we think anyone needs to. Rather, when anyone wants to learn about a piece of the codebase, they ask Claude to generate an explainer about that exact slice. It only takes a few minutes and the explainer is always up to date.",
+          "zh": "我们没有为此建立任何正式机制。团队中没有人能够在脑海中完整掌握 Claude Code 的全部结构，我们也不认为任何人有必要做到这一点。相反，当有人想了解代码库中的某个部分时，就会让 Claude 针对那一部分生成解释文档。整个过程只需要几分钟，而且解释内容始终保持最新。"
+        },
+        {
+          "en": "FIG F: If machines do most of the reading, how does anyone learn the code?",
+          "zh": "图 F：如果机器完成了大部分代码阅读工作，人们又该如何学习代码？"
+        },
+        {
+          "en": "For some of us, we go the extra step and have Claude generate a mini artifact that visualizes this area and teaches it in our preferred style.",
+          "zh": "我们中的一些人还会更进一步，让 Claude 生成一个小型可视化作品，将相关代码区域呈现出来，并按照我们喜欢的方式进行讲解。"
+        },
+        {
+          "en": "This is a better way to focus our human attention than reading trivial diffs line by line, which teaches you very little (e.g. a one-line copy change). Creating an explainer about the module you're going to change teaches you a lot.",
+          "zh": "与逐行阅读琐碎的代码差异相比，这种方式更有利于集中人类的注意力。逐行阅读一些几乎没有学习价值的改动，例如只修改一行文案，并不能让你学到多少东西。相反，让 Claude 为你即将修改的模块创建一份解释文档，能帮助你真正理解很多内容。"
+        },
+        {
+          "en": "Plus, we're generally open by default, working in open Slack channels, and seeing what others are building as they build it.",
+          "zh": "此外，我们的团队通常默认采用开放协作方式，在公开的 Slack 频道中工作，让所有人都能看到其他成员正在构建什么，以及这些工作是如何逐步完成的。"
+        },
+        {
+          "en": "\"You land it, you own it\"",
+          "zh": "“由你合并，就由你负责。”"
+        },
+        {
+          "en": "If you merge a small or medium change, and something still goes wrong, the general expectation is that you usually fix it yourself. There are a few reasons why this doesn't spiral out of control:",
+          "zh": "如果你合并了一项小型或中型变更，而之后仍然出现问题，团队通常会期望你自己负责修复。之所以这种做法不会演变成失控的局面，有几个原因："
+        },
+        {
+          "en": "Small changes that are easy to review, debug, and revert.",
+          "zh": "变更规模较小，因此更容易审查、调试和回滚。"
+        },
+        {
+          "en": "Everything can be reverted. Feature flags, reverts, and staged rollouts can reverse most mistakes in minutes.",
+          "zh": "所有变更都可以回滚。借助功能标志、代码回滚和分阶段发布，大多数错误都能在几分钟内撤销。"
+        },
+        {
+          "en": "Blast radius sets the bar. More expensive code gets more eyes and validation.",
+          "zh": "风险影响范围决定审查标准。出错代价越高的代码，就需要越多的人参与查看和验证。"
+        },
+        {
+          "en": "Regressions are surfaced quickly by telemetry and internal usage.",
+          "zh": "遥测数据和内部使用情况能够快速暴露功能回归问题。"
+        },
+        {
+          "en": "It's not a blame game. The person who fixes the issue owns it because they have the most context. Incident reviews consider the system.",
+          "zh": "这不是一场追究责任的游戏。负责修复问题的人会承担后续工作，是因为他们掌握了最多相关背景信息。故障复盘关注的是整个系统，而不是寻找一个人来责备。"
+        },
+        {
+          "en": "Plus, much of the team shares responsibilities by working in open channels. Anyone can see what others are building, join in on the conversation, or have Claude look for gaps. Feedback also comes from non-code owners. That openness is a big part of why quality stays high without a gate on every line.",
+          "zh": "此外，团队中的许多人通过在开放频道中工作来共同承担责任。任何人都可以看到其他成员正在构建什么、加入相关讨论，或者让 Claude 帮忙寻找遗漏之处。反馈也来自并非代码所有者的其他成员。这种开放性，是团队即使不对每一行代码设置人工关卡，也能保持较高质量的重要原因。"
+        }
+      ]
+    },
+    {
+      "number": "005",
+      "title": "Changing Course and Implementing the Process",
+      "titleZh": "及时调整方向，并将流程付诸实践",
+      "paragraphs": [
+        {
+          "en": "Changing course",
+          "zh": "及时调整方向"
+        },
+        {
+          "en": "With agents, it is cheap to start new work, but sometimes you shouldn't. This typically arises when someone in the channel calls out the proposed change as an invalid path (citing previous decisions or suggesting a better path), and the author either closes the PR or changes the implementation.",
+          "zh": "有了代理之后，启动一项新工作变得非常容易、成本也很低，但这并不意味着每项工作都值得继续。当频道中的某个人指出某项提议的变更方向不合理时——例如引用之前已经做出的决策，或者提出更好的实现路径——作者通常会选择关闭 PR，或者调整实现方案。"
+        },
+        {
+          "en": "Because it was easy to write the code in the first place, it doesn't feel like a loss to close the PR. The key is to pivot early in the thread, instead of waiting until the end to make a blocking comment on a finalized PR.",
+          "zh": "因为最初编写代码的成本本来就很低，所以关闭一个 PR 并不会让人觉得损失很大。关键在于尽早在讨论过程中调整方向，而不是等到 PR 已经完成之后，才提出阻止合并的意见。"
+        },
+        {
+          "en": "How to implement",
+          "zh": "如何实施"
+        },
+        {
+          "en": "Most of the components of this approach are already available to your team.",
+          "zh": "这套方法中的大多数组成部分，你的团队现在就已经可以使用。"
+        },
+        {
+          "en": "Before the pull request",
+          "zh": "在提交拉取请求之前"
+        },
+        {
+          "en": "Give the agent a checklist of checks it can run. List these checks in a short CLAUDE.md file",
+          "zh": "为代理提供一份可以执行的检查清单，并将这些检查项目写入一份简短的 CLAUDE.md 文件。"
+        },
+        {
+          "en": "Set up the agent to call formatters and linters via hooks",
+          "zh": "通过 hooks 配置代理，使其能够自动调用代码格式化工具和 lint 工具。"
+        },
+        {
+          "en": "Run /code-review and /security-review locally or have a new-context subagent review the changes",
+          "zh": "在本地运行 /code-review 和 /security-review，或者让一个拥有全新上下文的子代理审查变更。"
+        },
+        {
+          "en": "Create a REVIEW.md, and use it to track recurring review issues",
+          "zh": "创建 REVIEW.md 文件，用来追踪反复出现的审查问题。"
+        },
+        {
+          "en": "On every pull request",
+          "zh": "针对每一个拉取请求"
+        },
+        {
+          "en": "Enforce CI",
+          "zh": "强制执行 CI 检查。"
+        },
+        {
+          "en": "Update your PR template with \"Testing\", \"Risk\" and \"How to revert\"",
+          "zh": "更新 PR 模板，加入“测试方式（Testing）”“风险（Risk）”和“如何回滚（How to revert）”三个部分。"
+        },
+        {
+          "en": "On one repo, add an AI reviewer (Code Review for Claude Code, or the Claude Code GitHub Action), and iterate on your REVIEW.md for a few weeks before rolling it out to more repos.",
+          "zh": "先在一个代码仓库中添加 AI 审阅者，例如 Claude Code 的 Code Review，或者 Claude Code GitHub Action。围绕 REVIEW.md 迭代改进几周之后，再将这套机制推广到更多代码仓库。"
+        },
+        {
+          "en": "Add an automated security review",
+          "zh": "添加自动化安全审查。"
+        },
+        {
+          "en": "Require that all review threads be resolved before merging",
+          "zh": "要求在合并之前解决所有审查讨论线程中的问题。"
+        },
+        {
+          "en": "Apply review rigor according to risk: a quick pass for routine changes, and a thorough review for high-risk areas (where bugs are expensive). Code Review has Quick, Standard and Deep levels.",
+          "zh": "根据风险等级调整审查力度：常规变更采用快速审查，高风险区域则进行全面审查，因为这些地方一旦出现错误，代价会更高。Code Review 提供 Quick、Standard 和 Deep 三种级别。"
+        },
+        {
+          "en": "Limit the number of review rounds, and after a few rounds, just review the new diff.",
+          "zh": "限制审查轮数。经过几轮审查之后，只需要检查新增的代码差异。"
+        },
+        {
+          "en": "Approval",
+          "zh": "批准机制"
+        },
+        {
+          "en": "Define risk levels, which are set based on the change, not the author. Start strict, and progressively relax as you see evidence.",
+          "zh": "定义风险等级，并根据变更本身而不是作者身份来确定等级。开始时采取严格标准，随着证据逐渐积累，再逐步放宽要求。"
+        },
+        {
+          "en": "Reserve lenient approval paths for trusted authors.",
+          "zh": "只为可信作者保留较宽松的批准流程。"
+        },
+        {
+          "en": "Bot approvals cannot be used to satisfy a required approval. Dismiss any approvals when new commits are pushed.",
+          "zh": "机器人批准不能用于满足必须获得的人工批准要求。每当有新的提交被推送时，都应撤销之前的批准。"
+        },
+        {
+          "en": "Designate humans as the approvers for code and policies controlling auth, billing, CI, and release workflows, as well as installers. Use CODEOWNERS and branch protection for this.",
+          "zh": "对于控制身份验证、计费、CI、发布工作流以及安装程序的代码和策略，应指定人工审批者。可以使用 CODEOWNERS 和分支保护机制来实现这一点。"
+        },
+        {
+          "en": "Merging and post-merge",
+          "zh": "合并及合并之后"
+        },
+        {
+          "en": "Set up a merge queue",
+          "zh": "设置合并队列。"
+        },
+        {
+          "en": "Experiment with feature flags",
+          "zh": "尝试使用功能标志。"
+        },
+        {
+          "en": "Launch to internal users first",
+          "zh": "首先向内部用户发布。"
+        },
+        {
+          "en": "Roll out in stages",
+          "zh": "分阶段逐步发布。"
+        },
+        {
+          "en": "Create a one-step revert mechanism",
+          "zh": "建立一键回滚机制。"
+        },
+        {
+          "en": "Build a set of evals by logging incidents and reverts",
+          "zh": "通过记录故障事件和回滚案例，建立一套评估数据集。"
+        },
+        {
+          "en": "Rescore the reviewer any time you change its prompts, tools or model",
+          "zh": "每当修改审阅者的提示词、工具或模型时，都要重新对其进行评分。"
+        },
+        {
+          "en": "Track human effort, using reverts and incident rates as guardrails",
+          "zh": "追踪人工投入，并将回滚率和故障事件率作为护栏指标。"
+        }
+      ]
+    },
+    {
+      "number": "006",
+      "title": "Where This Is Headed",
+      "titleZh": "未来的发展方向",
+      "paragraphs": [
+        {
+          "en": "Where this is headed",
+          "zh": "未来的发展方向"
+        },
+        {
+          "en": "Code Review was announced with the intention that the final approval decision would still be made by a human. All the product does is post its findings. But in our own repos, we are going further: Owners are deciding which low-risk changes can be merged automatically when the automated checks pass. And this boundary will continue to evolve.",
+          "zh": "Code Review 最初发布时，设计目标是让最终批准决定仍然由人类做出。产品本身只负责发布审查发现的问题。但在我们自己的代码仓库中，我们正在进一步推进：代码所有者开始决定，哪些低风险变更只要通过自动化检查，就可以直接合并。人与自动化之间的职责边界还会继续演变。"
+        },
+        {
+          "en": "So whenever our reviewers miss something, we ask ourselves what wasn't in the model's context, and turn that into a CLAUDE.md file, a skill or a new check. And we haven't changed our goal: To reduce the amount of human effort per change while keeping our revert rate no higher than it is now.",
+          "zh": "因此，每当审阅者遗漏某个问题时，我们都会反思：模型的上下文中缺少了什么信息？然后，我们会将这些信息转化为 CLAUDE.md 文件中的内容、一项新技能，或者一条新的检查规则。我们的目标始终没有改变：减少每次代码变更所需的人工投入，同时确保回滚率不高于目前的水平。"
+        },
+        {
+          "en": "So if you also allow agents to create pull requests, please let us know what checks you've automated, what requires a human, and what we're getting wrong.",
+          "zh": "如果你的团队也允许代理创建拉取请求，欢迎告诉我们：你们已经将哪些检查自动化？哪些环节仍然需要人工参与？我们又有哪些地方做得不对？"
+        },
+        {
+          "en": "A rewrite of our original article and checked with Pangram.",
+          "zh": "本文是对我们原始文章的改写版本，并使用 Pangram 进行了检查。"
+        }
+      ]
+    }
+  ]
+}
